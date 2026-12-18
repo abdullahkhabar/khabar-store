@@ -21,6 +21,10 @@ export const metadata: Metadata = {
 
   applicationName: "Khabar Store",
 
+  verification: {
+    google: "ylwFvicpdYtkXlcvXRlFdwC5KYO27co0TvF3WXscgV8",
+  },
+
   keywords: [
     "Khabar Store",
     "Khabar Store APK",
