@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
 import { getAppBySlug } from "@/lib/data";
+import { createR2DownloadUrl } from "@/lib/r2";
 
 // Always generate a fresh download URL.
 export const dynamic = "force-dynamic";
@@ -34,23 +35,36 @@ export async function GET(
       );
     }
 
-    const supabase = getSupabase();
+    let downloadUrl: string;
 
-    // Generate a fresh signed URL valid for one hour.
-    const { data, error } = await supabase.storage
-      .from("apks")
-      .createSignedUrl(app.apk_path, 3600);
+    // New APK files stored in Cloudflare R2.
+    if (app.apk_path.startsWith("r2:")) {
+      const r2Key = app.apk_path.slice(3);
 
-    if (error || !data?.signedUrl) {
-      console.error("Download link error:", error);
+      if (!r2Key) {
+        throw new Error("Invalid R2 file path.");
+      }
 
-      return NextResponse.json(
-        { error: "Could not prepare download. Please try again." },
-        { status: 500, headers: noCacheHeaders }
-      );
+      downloadUrl = await createR2DownloadUrl(r2Key);
+    } else {
+      // Legacy APK files stored in Supabase Storage.
+      const supabase = getSupabase();
+
+      const { data, error } = await supabase.storage
+        .from("apks")
+        .createSignedUrl(app.apk_path, 3600);
+
+      if (error || !data?.signedUrl) {
+        console.error("Supabase download link error:", error);
+        throw new Error("Could not create Supabase download URL.");
+      }
+
+      downloadUrl = data.signedUrl;
     }
 
-    // Record the download.
+    // Record the download. Tracking errors must not block downloads.
+    const supabase = getSupabase();
+
     const { error: downloadError } = await supabase
       .from("downloads")
       .insert({ app_id: app.id });
@@ -69,15 +83,16 @@ export async function GET(
       console.error("Download count update error:", updateError);
     }
 
-    // Redirect to the newly generated signed URL.
-    return NextResponse.redirect(data.signedUrl, {
+    // Redirect to the signed download URL.
+    return NextResponse.redirect(downloadUrl, {
       headers: noCacheHeaders,
     });
+
   } catch (error) {
     console.error("Download route error:", error);
 
     return NextResponse.json(
-      { error: "An unexpected error occurred while preparing the download." },
+      { error: "Could not prepare download. Please try again." },
       { status: 500, headers: noCacheHeaders }
     );
   }
