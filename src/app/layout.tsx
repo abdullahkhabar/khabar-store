@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import "./globals.css";
 import StoreHeader from "@/components/StoreHeader";
@@ -5,34 +6,39 @@ import Footer from "@/components/Footer";
 import { LanguageProvider } from "@/components/LanguageProvider";
 
 const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL || "https://khabarstore.vercel.app";
+  process.env.NEXT_PUBLIC_SITE_URL || "https://khabar-store.vercel.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
 
   title: {
-    default: "Khabar Store — Android Games & Apps",
+    default: "Khabar Store | Android Games & Apps APK Downloads",
     template: "%s | Khabar Store",
   },
 
   description:
-    "Discover Android games and useful applications on Khabar Store. Explore games, download APK files, and enjoy new experiences.",
+    "Discover Android games and apps on Khabar Store. Explore new mobile games, useful Android applications, and download APK files.",
 
   applicationName: "Khabar Store",
 
   keywords: [
     "Khabar Store",
+    "Khabar Store APK",
     "Android Games",
     "Android Apps",
-    "APK Download",
-    "Free Android Games",
-    "Mobile Applications",
+    "APK Downloads",
+    "Mobile Games",
+    "Android Applications",
   ],
 
+  alternates: {
+    canonical: "/",
+  },
+
   openGraph: {
-    title: "Khabar Store — Discover. Play. Enjoy.",
+    title: "Khabar Store | Android Games & Apps",
     description:
-      "Discover your next favorite Android game or application on Khabar Store.",
+      "Discover, explore, and download Android games and applications on Khabar Store.",
     url: siteUrl,
     siteName: "Khabar Store",
     type: "website",
@@ -40,10 +46,10 @@ export const metadata: Metadata = {
   },
 
   twitter: {
-    card: "summary_large_image",
-    title: "Khabar Store — Android Games & Apps",
+    card: "summary",
+    title: "Khabar Store | Android Games & Apps",
     description:
-      "Discover Android games and useful applications. Discover. Play. Enjoy.",
+      "Discover Android games and useful applications on Khabar Store.",
   },
 
   robots: {
@@ -52,6 +58,9 @@ export const metadata: Metadata = {
     googleBot: {
       index: true,
       follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
     },
   },
 };
