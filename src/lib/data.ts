@@ -1,11 +1,12 @@
 
 import { getSupabase, supabaseConfigured } from "./supabase";
-import { demoApps, StoreApp } from "./types";
-
-export const revalidate = 0;
+import type { StoreApp } from "./types";
 
 export async function getApps(): Promise<StoreApp[]> {
-  if (!supabaseConfigured()) return demoApps;
+  if (!supabaseConfigured()) {
+    console.error("Supabase environment variables are missing.");
+    return [];
+  }
 
   try {
     const { data, error } = await getSupabase()
@@ -15,7 +16,7 @@ export async function getApps(): Promise<StoreApp[]> {
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.error("Error fetching apps:", error);
+      console.error("Error fetching apps from Supabase:", error);
       return [];
     }
 
