@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:#090D19;color:#f8fafc;font-family:Arial,Helvetica,sans-serif}
+a{transition:color .2s}
+.container-shell{width:min(1160px,calc(100% - 40px));margin-inline:auto}
+.hero-grid{background:radial-gradient(ellipse at 80% 20%,rgba(37,99,235,.22),transparent 42%),radial-gradient(ellipse at 10% 80%,rgba(139,92,246,.14),transparent 38%),#0d1425}
+.app-card{border:1px solid rgba(255,255,255,.08);background:linear-gradient(145deg,rgba(22,33,55,.92),rgba(15,23,40,.88));border-radius:20px;padding:17px;transition:transform .25s,border-color .25s,box-shadow .25s}
+.app-card:hover{transform:translateY(-4px);border-color:rgba(59,130,246,.45);box-shadow:0 16px 40px rgba(0,0,0,.2)}
+.app-icon{display:grid;place-items:center;flex-shrink:0;width:68px;height:68px;border-radius:18px;background:linear-gradient(135deg,var(--tw-gradient-stops));color:#dbeafe;overflow:hidden}
+.icon-btn{display:flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px;color:#cbd5e1;background:rgba(255,255,255,.04)}
+.section-title{font-size:23px;font-weight:850;letter-spacing:-.03em}
+.muted{color:#94a3b8}
+.primary-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:14px;background:linear-gradient(100deg,#2563eb,#4f46e5);padding:14px 22px;font-weight:800;color:white;box-shadow:0 10px 35px rgba(37,99,235,.22);transition:filter .2s,transform .2s}
+.primary-btn:hover{filter:brightness(1.12);transform:translateY(-2px)}
+.input-field{width:100%;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:#0b1221;padding:12px 14px;color:white;outline:none}
+.input-field:focus{border-color:#3b82f6}
