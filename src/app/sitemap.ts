@@ -3,7 +3,7 @@ import type { MetadataRoute } from "next";
 import { getApps } from "@/lib/data";
 
 const base =
-  process.env.NEXT_PUBLIC_SITE_URL || "https://khabarstore.vercel.app";
+  process.env.NEXT_PUBLIC_SITE_URL || "https://khabar-store.vercel.app";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const apps = await getApps();
@@ -33,6 +33,30 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: now,
       changeFrequency: "weekly",
       priority: 0.7,
+    },
+    {
+      url: `${base}/about`,
+      lastModified: now,
+      changeFrequency: "monthly",
+      priority: 0.5,
+    },
+    {
+      url: `${base}/contact`,
+      lastModified: now,
+      changeFrequency: "monthly",
+      priority: 0.5,
+    },
+    {
+      url: `${base}/privacy`,
+      lastModified: now,
+      changeFrequency: "yearly",
+      priority: 0.3,
+    },
+    {
+      url: `${base}/terms`,
+      lastModified: now,
+      changeFrequency: "yearly",
+      priority: 0.3,
     },
   ];
 
