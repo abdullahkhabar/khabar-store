@@ -1,6 +1,7 @@
 
 import type { Metadata } from "next";
 import "./globals.css";
+
 import StoreHeader from "@/components/StoreHeader";
 import Footer from "@/components/Footer";
 import { LanguageProvider } from "@/components/LanguageProvider";
@@ -12,37 +13,44 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
 
   title: {
-    default: "Khabar Store | Android Games & Apps APK Downloads",
+    default: "Khabar Store | Discover, Play, Enjoy",
     template: "%s | Khabar Store",
   },
 
   description:
-    "Discover Android games and apps on Khabar Store. Explore new mobile games, useful Android applications, and download APK files.",
+    "Khabar Store is your destination to discover and download Android games and applications.",
 
   applicationName: "Khabar Store",
 
-  verification: {
-    google: "ylwFvicpdYtkXlcvXRlFdwC5KYO27co0TvF3WXscgV8",
-  },
-
   keywords: [
     "Khabar Store",
-    "Khabar Store APK",
-    "Android Games",
     "Android Apps",
-    "APK Downloads",
-    "Mobile Games",
-    "Android Applications",
+    "Android Games",
+    "APK Download",
+    "تحميل تطبيقات",
+    "تحميل ألعاب",
+    "ألعاب أندرويد",
+    "تطبيقات أندرويد",
   ],
 
   alternates: {
     canonical: "/",
   },
 
+  verification: {
+    google: "ylwFvicpdYtkXlcvXRlFdwC5KYO27co0TvF3WXscgV8",
+  },
+
+  icons: {
+    icon: "/favicon.svg",
+    shortcut: "/favicon.svg",
+    apple: "/favicon.svg",
+  },
+
   openGraph: {
-    title: "Khabar Store | Android Games & Apps",
+    title: "Khabar Store | Discover, Play, Enjoy",
     description:
-      "Discover, explore, and download Android games and applications on Khabar Store.",
+      "Discover, explore and download Android games and applications with Khabar Store.",
     url: siteUrl,
     siteName: "Khabar Store",
     type: "website",
@@ -50,10 +58,10 @@ export const metadata: Metadata = {
   },
 
   twitter: {
-    card: "summary",
-    title: "Khabar Store | Android Games & Apps",
+    card: "summary_large_image",
+    title: "Khabar Store | Discover, Play, Enjoy",
     description:
-      "Discover Android games and useful applications on Khabar Store.",
+      "Your Android destination for discovering games and applications.",
   },
 
   robots: {
@@ -62,18 +70,18 @@ export const metadata: Metadata = {
     googleBot: {
       index: true,
       follow: true,
+      "max-video-preview": -1,
       "max-image-preview": "large",
       "max-snippet": -1,
-      "max-video-preview": -1,
     },
   },
 };
 
 export default function RootLayout({
   children,
-}: {
+}: Readonly<{
   children: React.ReactNode;
-}) {
+}>) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
