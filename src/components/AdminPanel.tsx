@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -68,6 +69,84 @@ function getStoragePathFromPublicUrl(
   }
 }
 
+/* =========================
+   CLOUDFLARE R2 HELPERS
+========================= */
+
+async function getAdminAccessToken() {
+  const { data, error } = await getSupabase().auth.getSession();
+
+  if (error || !data.session?.access_token) {
+    throw new Error(
+      "Your admin session has expired. Please sign in again."
+    );
+  }
+
+  return data.session.access_token;
+}
+
+async function uploadApkToR2(file: File, slug: string) {
+  const token = await getAdminAccessToken();
+
+  const response = await fetch("/api/r2/upload-url", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      slug,
+      fileName: file.name,
+      fileSize: file.size,
+    }),
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || !result.uploadUrl || !result.key) {
+    throw new Error(
+      result.error || "Could not prepare APK upload."
+    );
+  }
+
+  const uploadResponse = await fetch(result.uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/vnd.android.package-archive",
+    },
+    body: file,
+  });
+
+  if (!uploadResponse.ok) {
+    throw new Error(
+      `Cloudflare R2 upload failed (${uploadResponse.status}). Check R2 CORS settings.`
+    );
+  }
+
+  return result.key as string;
+}
+
+async function deleteApkFromR2(key: string) {
+  const token = await getAdminAccessToken();
+
+  const response = await fetch("/api/r2/delete", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ key }),
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      result.error || "Could not delete APK from R2."
+    );
+  }
+}
+
 export default function AdminPanel() {
   const { lang } = useLanguage();
   const ar = lang === "ar";
@@ -134,15 +213,21 @@ export default function AdminPanel() {
   async function loadApps() {
     if (!configured) return;
     setLoading(true);
+
     try {
       const { data, error } = await getSupabase()
         .from("apps")
         .select("*")
         .order("created_at", { ascending: false });
+
       if (error) throw error;
+
       setApps((data || []) as StoreApp[]);
     } catch (error: any) {
-      notify(error.message || tr("Could not load applications.", "تعذر تحميل التطبيقات."), "error");
+      notify(
+        error.message || tr("Could not load applications.", "تعذر تحميل التطبيقات."),
+        "error"
+      );
     } finally {
       setLoading(false);
     }
@@ -150,11 +235,13 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (!configured) return;
+
     const sb = getSupabase();
     let active = true;
 
     async function checkSession() {
       const { data, error } = await sb.auth.getSession();
+
       if (!active) return;
       if (error || !data.session) return;
 
@@ -189,6 +276,7 @@ export default function AdminPanel() {
       }
 
       setLogged(Boolean(session));
+
       if (session) void loadApps();
       else setApps([]);
     });
@@ -205,27 +293,51 @@ export default function AdminPanel() {
     setMessage("");
 
     try {
-      if (!configured) throw new Error(tr("Configure Supabase first.", "قم بإعداد Supabase أولاً."));
+      if (!configured) {
+        throw new Error(tr("Configure Supabase first.", "قم بإعداد Supabase أولاً."));
+      }
 
       const sb = getSupabase();
+
       const { data, error } = await sb.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
+
       if (error) throw error;
 
       const adminEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL;
-      if (adminEmail && data.user?.email?.toLowerCase() !== adminEmail.toLowerCase()) {
+
+      if (
+        adminEmail &&
+        data.user?.email?.toLowerCase() !== adminEmail.toLowerCase()
+      ) {
         await sb.auth.signOut();
-        throw new Error(tr("This account is not the configured admin.", "هذا الحساب ليس حساب المدير المحدد."));
+
+        throw new Error(
+          tr(
+            "This account is not the configured admin.",
+            "هذا الحساب ليس حساب المدير المحدد."
+          )
+        );
       }
 
       setLogged(true);
       setPassword("");
-      notify(tr("Welcome back! Admin access granted.", "مرحباً بعودتك! تم تسجيل دخول المدير."));
+
+      notify(
+        tr(
+          "Welcome back! Admin access granted.",
+          "مرحباً بعودتك! تم تسجيل دخول المدير."
+        )
+      );
+
       await loadApps();
     } catch (error: any) {
-      notify(error.message || tr("Login failed.", "فشل تسجيل الدخول."), "error");
+      notify(
+        error.message || tr("Login failed.", "فشل تسجيل الدخول."),
+        "error"
+      );
     } finally {
       setBusy(false);
     }
@@ -234,16 +346,24 @@ export default function AdminPanel() {
   async function logout() {
     try {
       await getSupabase().auth.signOut();
+
       setLogged(false);
       setApps([]);
       setPassword("");
+
       notify(tr("You have signed out.", "تم تسجيل خروجك."));
     } catch (error: any) {
-      notify(error.message || tr("Could not sign out.", "تعذر تسجيل الخروج."), "error");
+      notify(
+        error.message || tr("Could not sign out.", "تعذر تسجيل الخروج."),
+        "error"
+      );
     }
   }
 
-  function updateField<K extends keyof FormData>(key: K, value: FormData[K]) {
+  function updateField<K extends keyof FormData>(
+    key: K,
+    value: FormData[K]
+  ) {
     setForm((old) => ({ ...old, [key]: value }));
   }
 
@@ -266,6 +386,7 @@ export default function AdminPanel() {
 
   function startEdit(app: StoreApp) {
     setEditing(app.id);
+
     setForm({
       name: app.name || "",
       slug: app.slug || "",
@@ -277,6 +398,7 @@ export default function AdminPanel() {
       min_android: app.min_android || "",
       description: app.description || "",
     });
+
     setApk(null);
     setIcon(null);
     setCurrentScreenshots(app.screenshots || []);
@@ -299,40 +421,65 @@ export default function AdminPanel() {
 
   async function handleScreenshotFiles(files: FileList | null) {
     if (!files) return;
+
     const selected = Array.from(files);
     const valid = selected.filter((file) => file.type.startsWith("image/"));
 
     if (valid.length !== selected.length) {
-      notify(tr("Please select image files only.", "اختر ملفات صور فقط."), "error");
+      notify(
+        tr("Please select image files only.", "اختر ملفات صور فقط."),
+        "error"
+      );
     }
 
-    const available = MAX_SCREENSHOTS - currentScreenshots.length - screenshotFiles.length;
+    const available =
+      MAX_SCREENSHOTS - currentScreenshots.length - screenshotFiles.length;
+
     if (available <= 0) {
-      notify(tr("Maximum 10 screenshots allowed.", "الحد الأقصى 10 صور."), "error");
+      notify(
+        tr("Maximum 10 screenshots allowed.", "الحد الأقصى 10 صور."),
+        "error"
+      );
       return;
     }
 
     const accepted = valid.slice(0, available);
+
     if (accepted.length < valid.length) {
-      notify(tr("Only 10 screenshots are allowed.", "مسموح بحد أقصى 10 صور فقط."), "error");
+      notify(
+        tr("Only 10 screenshots are allowed.", "مسموح بحد أقصى 10 صور فقط."),
+        "error"
+      );
     }
+
     if (accepted.length === 0) return;
 
     try {
       const previews = await Promise.all(
-        accepted.map((file) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(new Error("Could not preview image."));
-            reader.readAsDataURL(file);
-          })
+        accepted.map(
+          (file) =>
+            new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = () =>
+                reject(new Error("Could not preview image."));
+
+              reader.readAsDataURL(file);
+            })
         )
       );
+
       setScreenshotFiles((old) => [...old, ...accepted]);
       setScreenshotPreviews((old) => [...old, ...previews]);
     } catch {
-      notify(tr("Could not preview selected images.", "تعذرت معاينة الصور المحددة."), "error");
+      notify(
+        tr(
+          "Could not preview selected images.",
+          "تعذرت معاينة الصور المحددة."
+        ),
+        "error"
+      );
     }
   }
 
@@ -347,6 +494,7 @@ export default function AdminPanel() {
 
   async function saveApp(e: React.FormEvent) {
     e.preventDefault();
+
     if (busy) return;
 
     setBusy(true);
@@ -357,84 +505,191 @@ export default function AdminPanel() {
     const uploadedScreenshotPaths: string[] = [];
 
     try {
-      if (!configured) throw new Error(tr("Supabase is not configured.", "لم يتم إعداد Supabase."));
+      if (!configured) {
+        throw new Error(
+          tr("Supabase is not configured.", "لم يتم إعداد Supabase.")
+        );
+      }
 
       const sb = getSupabase();
-      const { data: authData, error: authError } = await sb.auth.getUser();
+
+      const { data: authData, error: authError } =
+        await sb.auth.getUser();
+
       if (authError) throw authError;
-      if (!authData.user) throw new Error(tr("Please sign in again.", "يرجى تسجيل الدخول مرة أخرى."));
+
+      if (!authData.user) {
+        throw new Error(
+          tr("Please sign in again.", "يرجى تسجيل الدخول مرة أخرى.")
+        );
+      }
+
+      const adminEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL;
+
+      if (
+        !adminEmail ||
+        authData.user.email?.toLowerCase() !== adminEmail.toLowerCase()
+      ) {
+        throw new Error(
+          tr("Admin access could not be verified.", "تعذر التحقق من صلاحية المدير.")
+        );
+      }
 
       const safeSlug = makeSlug(form.slug);
-      if (!form.name.trim()) throw new Error(tr("Application name is required.", "اسم التطبيق مطلوب."));
-      if (!safeSlug) throw new Error(tr("Enter a valid English URL slug.", "أدخل رابطاً مختصراً صالحاً باللغة الإنجليزية."));
-      if (!editing && !apk) throw new Error(tr("Choose an APK file.", "اختر ملف APK."));
+
+      if (!form.name.trim()) {
+        throw new Error(
+          tr("Application name is required.", "اسم التطبيق مطلوب.")
+        );
+      }
+
+      if (!safeSlug) {
+        throw new Error(
+          tr(
+            "Enter a valid English URL slug.",
+            "أدخل رابطاً مختصراً صالحاً باللغة الإنجليزية."
+          )
+        );
+      }
+
+      if (!editing && !apk) {
+        throw new Error(
+          tr("Choose an APK file.", "اختر ملف APK.")
+        );
+      }
 
       if (apk) {
         if (!apk.name.toLowerCase().endsWith(".apk")) {
-          throw new Error(tr("Only APK files are accepted.", "يُسمح بملفات APK فقط."));
+          throw new Error(
+            tr("Only APK files are accepted.", "يُسمح بملفات APK فقط.")
+          );
         }
-        const maxSize = Number(process.env.NEXT_PUBLIC_MAX_APK_SIZE_MB || 500) * 1024 * 1024;
+
+        const maxSize =
+          Number(process.env.NEXT_PUBLIC_MAX_APK_SIZE_MB || 500) *
+          1024 *
+          1024;
+
         if (apk.size > maxSize) {
-          throw new Error(tr("The APK file exceeds the configured size limit.", "حجم ملف APK يتجاوز الحد المسموح."));
+          throw new Error(
+            tr(
+              "The APK file exceeds the configured size limit.",
+              "حجم ملف APK يتجاوز الحد المسموح."
+            )
+          );
         }
       }
 
       if (icon && !icon.type.startsWith("image/")) {
-        throw new Error(tr("Please select a valid icon image.", "اختر صورة صالحة للأيقونة."));
+        throw new Error(
+          tr(
+            "Please select a valid icon image.",
+            "اختر صورة صالحة للأيقونة."
+          )
+        );
       }
 
-      if (apps.some((item) => item.slug === safeSlug && item.id !== editing)) {
-        throw new Error(tr("This URL slug is already used by another application.", "هذا الرابط المختصر مستخدم بالفعل."));
+      if (
+        apps.some(
+          (item) => item.slug === safeSlug && item.id !== editing
+        )
+      ) {
+        throw new Error(
+          tr(
+            "This URL slug is already used by another application.",
+            "هذا الرابط المختصر مستخدم بالفعل."
+          )
+        );
       }
 
-      if (currentScreenshots.length + screenshotFiles.length > MAX_SCREENSHOTS) {
-        throw new Error(tr("Maximum 10 screenshots allowed.", "الحد الأقصى 10 صور."));
+      if (
+        currentScreenshots.length + screenshotFiles.length >
+        MAX_SCREENSHOTS
+      ) {
+        throw new Error(
+          tr(
+            "Maximum 10 screenshots allowed.",
+            "الحد الأقصى 10 صور."
+          )
+        );
       }
 
-      const oldApp = editing ? apps.find((item) => item.id === editing) : undefined;
+      const oldApp = editing
+        ? apps.find((item) => item.id === editing)
+        : undefined;
+
       if (editing && !oldApp) {
-        throw new Error(tr("The application you are editing no longer exists.", "التطبيق الذي تعدله لم يعد موجوداً."));
+        throw new Error(
+          tr(
+            "The application you are editing no longer exists.",
+            "التطبيق الذي تعدله لم يعد موجوداً."
+          )
+        );
       }
 
       let apkPath = oldApp?.apk_path || null;
       let iconUrl = oldApp?.icon_url || null;
 
+      /* Upload APK to Cloudflare R2 */
       if (apk) {
-        const path = `${safeSlug}/${Date.now()}-${safeFileName(apk.name)}`;
-        const upload = await sb.storage.from("apks").upload(path, apk, {
-          contentType: "application/vnd.android.package-archive",
-          upsert: false,
-        });
-        if (upload.error) throw upload.error;
-        uploadedApkPath = path;
-        apkPath = path;
+        const key = await uploadApkToR2(apk, safeSlug);
+
+        uploadedApkPath = `r2:${key}`;
+        apkPath = `r2:${key}`;
       }
 
+      /* Upload icon to Supabase */
       if (icon) {
-        const path = `${safeSlug}/${Date.now()}-${safeFileName(icon.name)}`;
-        const upload = await sb.storage.from("app-media").upload(path, icon, {
-          contentType: icon.type,
-          upsert: false,
-        });
+        const path =
+          `${safeSlug}/${Date.now()}-${safeFileName(icon.name)}`;
+
+        const upload = await sb.storage
+          .from("app-media")
+          .upload(path, icon, {
+            contentType: icon.type,
+            upsert: false,
+          });
+
         if (upload.error) throw upload.error;
+
         uploadedIconPath = path;
-        iconUrl = sb.storage.from("app-media").getPublicUrl(path).data.publicUrl;
+
+        iconUrl = sb.storage
+          .from("app-media")
+          .getPublicUrl(path).data.publicUrl;
       }
 
+      /* Upload screenshots to Supabase */
       const newScreenshotUrls: string[] = [];
+
       for (const file of screenshotFiles) {
-        const path = `${safeSlug}/screenshots/${Date.now()}-${Math.random().toString(36).slice(2)}-${safeFileName(file.name)}`;
-        const upload = await sb.storage.from("app-media").upload(path, file, {
-          contentType: file.type,
-          upsert: false,
-        });
+        const path =
+          `${safeSlug}/screenshots/${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2)}-${safeFileName(file.name)}`;
+
+        const upload = await sb.storage
+          .from("app-media")
+          .upload(path, file, {
+            contentType: file.type,
+            upsert: false,
+          });
+
         if (upload.error) throw upload.error;
+
         uploadedScreenshotPaths.push(path);
-        const publicUrl = sb.storage.from("app-media").getPublicUrl(path).data.publicUrl;
+
+        const publicUrl = sb.storage
+          .from("app-media")
+          .getPublicUrl(path).data.publicUrl;
+
         newScreenshotUrls.push(publicUrl);
       }
 
-      const screenshots = [...currentScreenshots, ...newScreenshotUrls];
+      const screenshots = [
+        ...currentScreenshots,
+        ...newScreenshotUrls,
+      ];
 
       const row = {
         slug: safeSlug,
@@ -443,8 +698,11 @@ export default function AdminPanel() {
         category: form.category.trim(),
         developer: form.developer.trim(),
         version: form.version.trim(),
-        size_label: form.size_label.trim() ||
-          (apk ? `${(apk.size / 1024 / 1024).toFixed(1)} MB` : oldApp?.size_label || ""),
+        size_label:
+          form.size_label.trim() ||
+          (apk
+            ? `${(apk.size / 1024 / 1024).toFixed(1)} MB`
+            : oldApp?.size_label || ""),
         min_android: form.min_android.trim(),
         description: form.description.trim(),
         apk_path: apkPath,
@@ -467,30 +725,74 @@ export default function AdminPanel() {
           );
         }
 
+        /* Delete removed screenshots */
         const removedScreenshotPaths = (oldApp?.screenshots || [])
           .filter((url) => !currentScreenshots.includes(url))
-          .map((url) => getStoragePathFromPublicUrl(url, "app-media"))
+          .map((url) =>
+            getStoragePathFromPublicUrl(url, "app-media")
+          )
           .filter((path): path is string => Boolean(path));
 
         if (removedScreenshotPaths.length > 0) {
-          const cleanup = await sb.storage.from("app-media").remove(removedScreenshotPaths);
-          if (cleanup.error) console.error("Could not remove old screenshots:", cleanup.error);
-        }
+          const cleanup = await sb.storage
+            .from("app-media")
+            .remove(removedScreenshotPaths);
 
-        if (apk && oldApp?.apk_path) {
-          const cleanup = await sb.storage.from("apks").remove([oldApp.apk_path]);
-          if (cleanup.error) console.error("Could not remove old APK:", cleanup.error);
-        }
-
-        if (icon && oldApp?.icon_url) {
-          const oldIconPath = getStoragePathFromPublicUrl(oldApp.icon_url, "app-media");
-          if (oldIconPath) {
-            const cleanup = await sb.storage.from("app-media").remove([oldIconPath]);
-            if (cleanup.error) console.error("Could not remove old icon:", cleanup.error);
+          if (cleanup.error) {
+            console.error(
+              "Could not remove old screenshots:",
+              cleanup.error
+            );
           }
         }
 
-        notify(tr("Application updated successfully.", "تم تحديث التطبيق بنجاح."));
+        /* Delete previous APK from its original storage */
+        if (apk && oldApp?.apk_path) {
+          try {
+            if (oldApp.apk_path.startsWith("r2:")) {
+              await deleteApkFromR2(oldApp.apk_path.slice(3));
+            } else {
+              const cleanup = await sb.storage
+                .from("apks")
+                .remove([oldApp.apk_path]);
+
+              if (cleanup.error) throw cleanup.error;
+            }
+          } catch (cleanupError) {
+            console.error(
+              "Could not remove old APK:",
+              cleanupError
+            );
+          }
+        }
+
+        /* Delete previous icon */
+        if (icon && oldApp?.icon_url) {
+          const oldIconPath = getStoragePathFromPublicUrl(
+            oldApp.icon_url,
+            "app-media"
+          );
+
+          if (oldIconPath) {
+            const cleanup = await sb.storage
+              .from("app-media")
+              .remove([oldIconPath]);
+
+            if (cleanup.error) {
+              console.error(
+                "Could not remove old icon:",
+                cleanup.error
+              );
+            }
+          }
+        }
+
+        notify(
+          tr(
+            "Application updated successfully.",
+            "تم تحديث التطبيق بنجاح."
+          )
+        );
       } else {
         const { error } = await sb.from("apps").insert({
           ...row,
@@ -498,48 +800,100 @@ export default function AdminPanel() {
           featured: false,
           published: false,
         });
+
         if (error) throw error;
-        notify(tr("Application added successfully. It is currently unpublished.", "تمت إضافة التطبيق بنجاح، وهو غير منشور حالياً."));
+
+        notify(
+          tr(
+            "Application added successfully. It is currently unpublished.",
+            "تمت إضافة التطبيق بنجاح، وهو غير منشور حالياً."
+          )
+        );
       }
 
       closeForm();
       await loadApps();
     } catch (error: any) {
+      /* Clean up newly uploaded files if saving fails */
       try {
         if (configured) {
           const sb = getSupabase();
-          if (uploadedApkPath) await sb.storage.from("apks").remove([uploadedApkPath]);
-          if (uploadedIconPath) await sb.storage.from("app-media").remove([uploadedIconPath]);
+
+          if (uploadedApkPath) {
+            if (uploadedApkPath.startsWith("r2:")) {
+              await deleteApkFromR2(uploadedApkPath.slice(3));
+            } else {
+              await sb.storage
+                .from("apks")
+                .remove([uploadedApkPath]);
+            }
+          }
+
+          if (uploadedIconPath) {
+            await sb.storage
+              .from("app-media")
+              .remove([uploadedIconPath]);
+          }
+
           if (uploadedScreenshotPaths.length > 0) {
-            await sb.storage.from("app-media").remove(uploadedScreenshotPaths);
+            await sb.storage
+              .from("app-media")
+              .remove(uploadedScreenshotPaths);
           }
         }
       } catch (cleanupError) {
         console.error("Upload cleanup error:", cleanupError);
       }
-      notify(error.message || tr("Could not save application.", "تعذر حفظ التطبيق."), "error");
+
+      notify(
+        error.message ||
+          tr("Could not save application.", "تعذر حفظ التطبيق."),
+        "error"
+      );
     } finally {
       setBusy(false);
     }
   }
-    async function togglePublished(app: StoreApp) {
+
+  async function togglePublished(app: StoreApp) {
     if (busy) return;
+
     const sb = getSupabase();
     setBusy(true);
+
     try {
-      const { error } = await sb.from("apps")
-        .update({ published: !app.published }).eq("id", app.id);
+      const { error } = await sb
+        .from("apps")
+        .update({ published: !app.published })
+        .eq("id", app.id);
+
       if (error) throw error;
 
-      setApps((old) => old.map((item) =>
-        item.id === app.id ? { ...item, published: !app.published } : item
-      ));
+      setApps((old) =>
+        old.map((item) =>
+          item.id === app.id
+            ? { ...item, published: !app.published }
+            : item
+        )
+      );
 
-      notify(app.published
-        ? tr("Application unpublished.", "تم إلغاء نشر التطبيق.")
-        : tr("Application published successfully.", "تم نشر التطبيق بنجاح."));
+      notify(
+        app.published
+          ? tr("Application unpublished.", "تم إلغاء نشر التطبيق.")
+          : tr(
+              "Application published successfully.",
+              "تم نشر التطبيق بنجاح."
+            )
+      );
     } catch (error: any) {
-      notify(error.message || tr("Could not change publishing status.", "تعذر تغيير حالة النشر."), "error");
+      notify(
+        error.message ||
+          tr(
+            "Could not change publishing status.",
+            "تعذر تغيير حالة النشر."
+          ),
+        "error"
+      );
     } finally {
       setBusy(false);
     }
@@ -547,15 +901,18 @@ export default function AdminPanel() {
 
   async function deleteApp(app: StoreApp) {
     if (busy) return;
+
     const confirmed = window.confirm(
       tr(
         `Delete "${app.name}" permanently? This cannot be undone.`,
         `هل تريد حذف "${app.name}" نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`
       )
     );
+
     if (!confirmed) return;
 
     setBusy(true);
+
     try {
       const sb = getSupabase();
 
@@ -573,35 +930,81 @@ export default function AdminPanel() {
         );
       }
 
-      setApps((old) => old.filter((item) => item.id !== app.id));
-
-      const apkPaths = app.apk_path ? [app.apk_path] : [];
-      const mediaPaths = [
-        app.icon_url ? getStoragePathFromPublicUrl(app.icon_url, "app-media") : null,
-        ...(app.screenshots || []).map((url) => getStoragePathFromPublicUrl(url, "app-media")),
-      ].filter((path): path is string => Boolean(path));
+      setApps((old) =>
+        old.filter((item) => item.id !== app.id)
+      );
 
       const cleanupErrors: string[] = [];
-      if (apkPaths.length > 0) {
-        const result = await sb.storage.from("apks").remove(apkPaths);
-        if (result.error) cleanupErrors.push(result.error.message);
+
+      /* Delete APK from R2 or old Supabase storage */
+      if (app.apk_path) {
+        try {
+          if (app.apk_path.startsWith("r2:")) {
+            await deleteApkFromR2(app.apk_path.slice(3));
+          } else {
+            const result = await sb.storage
+              .from("apks")
+              .remove([app.apk_path]);
+
+            if (result.error) throw result.error;
+          }
+        } catch (error: any) {
+          cleanupErrors.push(
+            error.message || "APK cleanup failed."
+          );
+        }
       }
+
+      /* Delete icon and screenshots from Supabase */
+      const mediaPaths = [
+        app.icon_url
+          ? getStoragePathFromPublicUrl(
+              app.icon_url,
+              "app-media"
+            )
+          : null,
+        ...(app.screenshots || []).map((url) =>
+          getStoragePathFromPublicUrl(url, "app-media")
+        ),
+      ].filter((path): path is string => Boolean(path));
+
       if (mediaPaths.length > 0) {
-        const result = await sb.storage.from("app-media").remove([...new Set(mediaPaths)]);
-        if (result.error) cleanupErrors.push(result.error.message);
+        const result = await sb.storage
+          .from("app-media")
+          .remove([...new Set(mediaPaths)]);
+
+        if (result.error) {
+          cleanupErrors.push(result.error.message);
+        }
       }
 
       if (cleanupErrors.length > 0) {
         console.error("Storage cleanup errors:", cleanupErrors);
-        notify(tr(
-          "Application deleted, but some storage files could not be removed. Check Supabase Storage permissions.",
-          "تم حذف التطبيق، لكن تعذر حذف بعض الملفات من التخزين. راجع صلاحيات Supabase Storage."
-        ), "error");
+
+        notify(
+          tr(
+            "Application deleted, but some storage files could not be removed. Check storage permissions.",
+            "تم حذف التطبيق، لكن تعذر حذف بعض الملفات من التخزين. راجع صلاحيات التخزين."
+          ),
+          "error"
+        );
       } else {
-        notify(tr("Application and its uploaded files deleted successfully.", "تم حذف التطبيق وملفاته بنجاح."));
+        notify(
+          tr(
+            "Application and its uploaded files deleted successfully.",
+            "تم حذف التطبيق وملفاته بنجاح."
+          )
+        );
       }
     } catch (error: any) {
-      notify(error.message || tr("Could not delete application.", "تعذر حذف التطبيق."), "error");
+      notify(
+        error.message ||
+          tr(
+            "Could not delete application.",
+            "تعذر حذف التطبيق."
+          ),
+        "error"
+      );
     } finally {
       setBusy(false);
     }
@@ -610,6 +1013,7 @@ export default function AdminPanel() {
   const filteredApps = useMemo(() => {
     return apps.filter((app) => {
       const term = search.toLowerCase();
+
       const matchesSearch =
         app.name.toLowerCase().includes(term) ||
         app.category?.toLowerCase().includes(term) ||
@@ -626,9 +1030,17 @@ export default function AdminPanel() {
     });
   }, [apps, search, filter]);
 
-  const gamesCount = apps.filter((app) => app.kind === "game").length;
-  const appsCount = apps.filter((app) => app.kind === "app").length;
-  const publishedCount = apps.filter((app) => app.published).length;
+  const gamesCount = apps.filter(
+    (app) => app.kind === "game"
+  ).length;
+
+  const appsCount = apps.filter(
+    (app) => app.kind === "app"
+  ).length;
+
+  const publishedCount = apps.filter(
+    (app) => app.published
+  ).length;
 
   return (
     <div dir={ar ? "rtl" : "ltr"} className="space-y-6">
@@ -638,15 +1050,23 @@ export default function AdminPanel() {
             <div className="grid h-12 w-12 place-items-center rounded-xl bg-blue-500/15 text-blue-300">
               <ShieldCheck />
             </div>
+
             <div>
-              <h2 className="font-bold">{tr("Administrator access", "دخول المدير")}</h2>
-              <p className="text-xs text-slate-500">KHABAR STORE {tr("private dashboard", "لوحة التحكم الخاصة")}</p>
+              <h2 className="font-bold">
+                {tr("Administrator access", "دخول المدير")}
+              </h2>
+              <p className="text-xs text-slate-500">
+                KHABAR STORE {tr("private dashboard", "لوحة التحكم الخاصة")}
+              </p>
             </div>
           </div>
 
           {!configured && (
             <p className="mb-4 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-200">
-              {tr("Supabase is not configured.", "لم يتم إعداد Supabase.")}
+              {tr(
+                "Supabase is not configured.",
+                "لم يتم إعداد Supabase."
+              )}
             </p>
           )}
 
@@ -655,6 +1075,7 @@ export default function AdminPanel() {
               <label className="mb-2 block text-xs text-slate-400">
                 {tr("Admin email", "البريد الإلكتروني للمدير")}
               </label>
+
               <input
                 className={inputClass}
                 type="email"
@@ -670,6 +1091,7 @@ export default function AdminPanel() {
               <label className="mb-2 block text-xs text-slate-400">
                 {tr("Password", "كلمة المرور")}
               </label>
+
               <input
                 className={inputClass}
                 type="password"
@@ -686,7 +1108,9 @@ export default function AdminPanel() {
               className="primary-btn mt-2 disabled:opacity-50"
             >
               <LogIn size={17} />
-              {busy ? tr("Please wait...", "يرجى الانتظار...") : tr("Sign in", "تسجيل الدخول")}
+              {busy
+                ? tr("Please wait...", "يرجى الانتظار...")
+                : tr("Sign in", "تسجيل الدخول")}
             </button>
           </form>
 
@@ -705,11 +1129,16 @@ export default function AdminPanel() {
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-400">
                 KHABAR STORE
               </p>
+
               <h1 className="mt-1 text-2xl font-bold">
                 {tr("Admin Dashboard", "لوحة تحكم المدير")}
               </h1>
+
               <p className="mt-1 text-sm text-slate-400">
-                {tr("Manage your games and applications.", "إدارة الألعاب والتطبيقات الخاصة بك.")}
+                {tr(
+                  "Manage your games and applications.",
+                  "إدارة الألعاب والتطبيقات الخاصة بك."
+                )}
               </p>
             </div>
 
@@ -722,6 +1151,7 @@ export default function AdminPanel() {
                 <RefreshCw size={15} className="mr-2 inline" />
                 {tr("Refresh", "تحديث")}
               </button>
+
               <button
                 onClick={logout}
                 disabled={busy}
@@ -735,20 +1165,41 @@ export default function AdminPanel() {
           {/* STATISTICS */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
-              { label: tr("Total listings", "إجمالي العناصر"), value: apps.length, icon: Smartphone },
-              { label: tr("Games", "الألعاب"), value: gamesCount, icon: Gamepad2 },
-              { label: tr("Applications", "التطبيقات"), value: appsCount, icon: Smartphone },
-              { label: tr("Published", "المنشورة"), value: publishedCount, icon: CheckCircle2 },
+              {
+                label: tr("Total listings", "إجمالي العناصر"),
+                value: apps.length,
+                icon: Smartphone,
+              },
+              {
+                label: tr("Games", "الألعاب"),
+                value: gamesCount,
+                icon: Gamepad2,
+              },
+              {
+                label: tr("Applications", "التطبيقات"),
+                value: appsCount,
+                icon: Smartphone,
+              },
+              {
+                label: tr("Published", "المنشورة"),
+                value: publishedCount,
+                icon: CheckCircle2,
+              },
             ].map((stat) => (
               <div
                 key={stat.label}
                 className="rounded-2xl border border-white/10 bg-panel p-5"
               >
                 <div className="flex items-center justify-between">
-                  <p className="text-xs text-slate-400">{stat.label}</p>
+                  <p className="text-xs text-slate-400">
+                    {stat.label}
+                  </p>
                   <stat.icon size={18} className="text-blue-400" />
                 </div>
-                <p className="mt-3 text-3xl font-bold">{stat.value}</p>
+
+                <p className="mt-3 text-3xl font-bold">
+                  {stat.value}
+                </p>
               </div>
             ))}
           </div>
@@ -760,10 +1211,15 @@ export default function AdminPanel() {
                 <h2 className="text-lg font-bold">
                   {tr("Applications & Games", "التطبيقات والألعاب")}
                 </h2>
+
                 <p className="text-xs text-slate-500">
-                  {tr("Edit, publish, unpublish or delete listings.", "تعديل العناصر أو نشرها أو إلغاء نشرها أو حذفها.")}
+                  {tr(
+                    "Edit, publish, unpublish or delete listings.",
+                    "تعديل العناصر أو نشرها أو إلغاء نشرها أو حذفها."
+                  )}
                 </p>
               </div>
+
               <button
                 onClick={startNew}
                 disabled={busy}
@@ -780,9 +1236,13 @@ export default function AdminPanel() {
                   size={17}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
                 />
+
                 <input
                   className={`${inputClass} pl-10`}
-                  placeholder={tr("Search applications...", "ابحث عن التطبيقات...")}
+                  placeholder={tr(
+                    "Search applications...",
+                    "ابحث عن التطبيقات..."
+                  )}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -793,26 +1253,50 @@ export default function AdminPanel() {
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               >
-                <option value="all">{tr("All listings", "كل العناصر")}</option>
-                <option value="games">{tr("Games", "الألعاب")}</option>
-                <option value="apps">{tr("Applications", "التطبيقات")}</option>
-                <option value="published">{tr("Published", "المنشورة")}</option>
-                <option value="unpublished">{tr("Unpublished", "غير المنشورة")}</option>
+                <option value="all">
+                  {tr("All listings", "كل العناصر")}
+                </option>
+                <option value="games">
+                  {tr("Games", "الألعاب")}
+                </option>
+                <option value="apps">
+                  {tr("Applications", "التطبيقات")}
+                </option>
+                <option value="published">
+                  {tr("Published", "المنشورة")}
+                </option>
+                <option value="unpublished">
+                  {tr("Unpublished", "غير المنشورة")}
+                </option>
               </select>
             </div>
 
             {loading ? (
               <div className="py-12 text-center text-sm text-slate-400">
-                {tr("Loading applications...", "جاري تحميل التطبيقات...")}
+                {tr(
+                  "Loading applications...",
+                  "جاري تحميل التطبيقات..."
+                )}
               </div>
             ) : filteredApps.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/10 py-12 text-center">
-                <Smartphone className="mx-auto mb-3 text-slate-500" size={30} />
+                <Smartphone
+                  className="mx-auto mb-3 text-slate-500"
+                  size={30}
+                />
+
                 <p className="font-semibold">
-                  {tr("No applications found", "لم يتم العثور على تطبيقات")}
+                  {tr(
+                    "No applications found",
+                    "لم يتم العثور على تطبيقات"
+                  )}
                 </p>
+
                 <p className="mt-1 text-xs text-slate-500">
-                  {tr("Add a new listing or change your search.", "أضف تطبيقاً جديداً أو غيّر كلمات البحث.")}
+                  {tr(
+                    "Add a new listing or change your search.",
+                    "أضف تطبيقاً أو غيّر كلمات البحث."
+                  )}
                 </p>
               </div>
             ) : (
@@ -838,10 +1322,16 @@ export default function AdminPanel() {
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-bold">{app.name}</h3>
+                        <h3 className="font-bold">
+                          {app.name}
+                        </h3>
+
                         <span className="rounded-full bg-blue-500/10 px-2 py-1 text-[10px] text-blue-300">
-                          {app.kind === "game" ? tr("GAME", "لعبة") : tr("APP", "تطبيق")}
+                          {app.kind === "game"
+                            ? tr("GAME", "لعبة")
+                            : tr("APP", "تطبيق")}
                         </span>
+
                         <span
                           className={`rounded-full px-2 py-1 text-[10px] ${
                             app.published
@@ -849,17 +1339,23 @@ export default function AdminPanel() {
                               : "bg-amber-500/10 text-amber-300"
                           }`}
                         >
-                          {app.published ? tr("PUBLISHED", "منشور") : tr("UNPUBLISHED", "غير منشور")}
+                          {app.published
+                            ? tr("PUBLISHED", "منشور")
+                            : tr("UNPUBLISHED", "غير منشور")}
                         </span>
                       </div>
 
                       <p className="mt-1 truncate text-xs text-slate-400">
                         {app.category} · {app.developer} · v{app.version}
                       </p>
+
                       <p className="mt-1 text-[11px] text-slate-500">
-                        {app.downloads || 0} {tr("downloads", "تنزيل")} · {app.size_label}
+                        {app.downloads || 0} {tr("downloads", "تنزيل")}
                         {" · "}
-                        {app.screenshots?.length || 0} {tr("screenshots", "صور")}
+                        {app.size_label}
+                        {" · "}
+                        {app.screenshots?.length || 0}{" "}
+                        {tr("screenshots", "صور")}
                       </p>
                     </div>
 
@@ -872,14 +1368,24 @@ export default function AdminPanel() {
                       >
                         <Pencil size={16} />
                       </button>
+
                       <button
                         onClick={() => togglePublished(app)}
                         disabled={busy}
                         className="rounded-lg border border-white/10 p-2 text-blue-300 hover:bg-blue-500/10 disabled:opacity-50"
-                        title={app.published ? tr("Unpublish", "إلغاء النشر") : tr("Publish", "نشر")}
+                        title={
+                          app.published
+                            ? tr("Unpublish", "إلغاء النشر")
+                            : tr("Publish", "نشر")
+                        }
                       >
-                        {app.published ? <EyeOff size={16} /> : <Eye size={16} />}
+                        {app.published ? (
+                          <EyeOff size={16} />
+                        ) : (
+                          <Eye size={16} />
+                        )}
                       </button>
+
                       <button
                         onClick={() => deleteApp(app)}
                         disabled={busy}
@@ -901,12 +1407,19 @@ export default function AdminPanel() {
               <div className="mb-5 flex items-center justify-between">
                 <div>
                   <h2 className="text-lg font-bold">
-                    {editing ? tr("Edit application", "تعديل التطبيق") : tr("Add new application", "إضافة تطبيق جديد")}
+                    {editing
+                      ? tr("Edit application", "تعديل التطبيق")
+                      : tr("Add new application", "إضافة تطبيق جديد")}
                   </h2>
+
                   <p className="text-xs text-slate-500">
-                    {tr("Enter the listing information below.", "أدخل بيانات التطبيق بالأسفل.")}
+                    {tr(
+                      "Enter the listing information below.",
+                      "أدخل بيانات التطبيق بالأسفل."
+                    )}
                   </p>
                 </div>
+
                 <button
                   type="button"
                   onClick={closeForm}
@@ -922,29 +1435,37 @@ export default function AdminPanel() {
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("Application name", "اسم التطبيق")}
                     </label>
+
                     <input
                       className={inputClass}
                       required
                       value={form.name}
                       onChange={(e) => {
                         const value = e.target.value;
+
                         setForm((old) => ({
                           ...old,
                           name: value,
-                          ...(!editing ? { slug: makeSlug(value) } : {}),
+                          ...(!editing
+                            ? { slug: makeSlug(value) }
+                            : {}),
                         }));
                       }}
                     />
                   </div>
+
                   <div>
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("URL slug", "الرابط المختصر")}
                     </label>
+
                     <input
                       className={inputClass}
                       required
                       value={form.slug}
-                      onChange={(e) => updateField("slug", e.target.value)}
+                      onChange={(e) =>
+                        updateField("slug", e.target.value)
+                      }
                       placeholder="my-awesome-game"
                     />
                   </div>
@@ -955,23 +1476,37 @@ export default function AdminPanel() {
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("Type", "النوع")}
                     </label>
+
                     <select
                       className={inputClass}
                       value={form.kind}
-                      onChange={(e) => updateField("kind", e.target.value as "game" | "app")}
+                      onChange={(e) =>
+                        updateField(
+                          "kind",
+                          e.target.value as "game" | "app"
+                        )
+                      }
                     >
-                      <option value="game">{tr("Game", "لعبة")}</option>
-                      <option value="app">{tr("Application", "تطبيق")}</option>
+                      <option value="game">
+                        {tr("Game", "لعبة")}
+                      </option>
+                      <option value="app">
+                        {tr("Application", "تطبيق")}
+                      </option>
                     </select>
                   </div>
+
                   <div>
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("Category", "التصنيف")}
                     </label>
+
                     <input
                       className={inputClass}
                       value={form.category}
-                      onChange={(e) => updateField("category", e.target.value)}
+                      onChange={(e) =>
+                        updateField("category", e.target.value)
+                      }
                     />
                   </div>
                 </div>
@@ -981,20 +1516,27 @@ export default function AdminPanel() {
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("Developer", "المطور")}
                     </label>
+
                     <input
                       className={inputClass}
                       value={form.developer}
-                      onChange={(e) => updateField("developer", e.target.value)}
+                      onChange={(e) =>
+                        updateField("developer", e.target.value)
+                      }
                     />
                   </div>
+
                   <div>
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("Version", "الإصدار")}
                     </label>
+
                     <input
                       className={inputClass}
                       value={form.version}
-                      onChange={(e) => updateField("version", e.target.value)}
+                      onChange={(e) =>
+                        updateField("version", e.target.value)
+                      }
                     />
                   </div>
                 </div>
@@ -1004,21 +1546,28 @@ export default function AdminPanel() {
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("File size", "حجم الملف")}
                     </label>
+
                     <input
                       className={inputClass}
                       value={form.size_label}
-                      onChange={(e) => updateField("size_label", e.target.value)}
+                      onChange={(e) =>
+                        updateField("size_label", e.target.value)
+                      }
                       placeholder="86 MB"
                     />
                   </div>
+
                   <div>
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("Minimum Android", "أقل إصدار أندرويد")}
                     </label>
+
                     <input
                       className={inputClass}
                       value={form.min_android}
-                      onChange={(e) => updateField("min_android", e.target.value)}
+                      onChange={(e) =>
+                        updateField("min_android", e.target.value)
+                      }
                     />
                   </div>
                 </div>
@@ -1027,41 +1576,56 @@ export default function AdminPanel() {
                   <label className="mb-2 block text-xs text-slate-400">
                     {tr("Description", "الوصف")}
                   </label>
+
                   <textarea
                     className={`${inputClass} min-h-28`}
                     value={form.description}
-                    onChange={(e) => updateField("description", e.target.value)}
+                    onChange={(e) =>
+                      updateField("description", e.target.value)
+                    }
                   />
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-2 block text-xs text-slate-400">
-                      {tr("APK file", "ملف APK")} {editing ? `(${tr("optional", "اختياري")})` : "*"}
+                      {tr("APK file", "ملف APK")}{" "}
+                      {editing
+                        ? `(${tr("optional", "اختياري")})`
+                        : "*"}
                     </label>
+
                     <input
                       className={`${inputClass} text-xs`}
                       type="file"
                       accept=".apk,application/vnd.android.package-archive"
                       required={!editing}
-                      onChange={(e) => setApk(e.target.files?.[0] || null)}
+                      onChange={(e) =>
+                        setApk(e.target.files?.[0] || null)
+                      }
                     />
+
                     {apk && (
                       <p className="mt-2 text-xs text-blue-300">
                         {tr("Selected:", "تم الاختيار:")} {apk.name}
                       </p>
                     )}
                   </div>
+
                   <div>
                     <label className="mb-2 block text-xs text-slate-400">
                       {tr("App icon (optional)", "أيقونة التطبيق (اختياري)")}
                     </label>
+
                     <input
                       className={`${inputClass} text-xs`}
                       type="file"
                       accept="image/*"
-                      onChange={(e) => setIcon(e.target.files?.[0] || null)}
+                      onChange={(e) =>
+                        setIcon(e.target.files?.[0] || null)
+                      }
                     />
+
                     {icon && (
                       <p className="mt-2 text-xs text-blue-300">
                         {tr("Selected:", "تم الاختيار:")} {icon.name}
@@ -1075,15 +1639,21 @@ export default function AdminPanel() {
                   <div className="mb-4 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Images size={19} className="text-blue-400" />
+
                       <div>
                         <h3 className="text-sm font-bold text-white">
                           {tr("Screenshots Gallery", "معرض الصور")}
                         </h3>
+
                         <p className="text-xs text-slate-500">
-                          {tr("Upload up to 10 images.", "يمكنك رفع 10 صور كحد أقصى.")}
+                          {tr(
+                            "Upload up to 10 images.",
+                            "يمكنك رفع 10 صور كحد أقصى."
+                          )}
                         </p>
                       </div>
                     </div>
+
                     <span className="rounded-full bg-blue-500/10 px-3 py-1 text-xs text-blue-300">
                       {currentScreenshots.length + screenshotFiles.length}/10
                     </span>
@@ -1091,18 +1661,27 @@ export default function AdminPanel() {
 
                   <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-blue-400/30 bg-blue-500/5 p-6 text-center transition hover:bg-blue-500/10">
                     <ImagePlus size={30} className="mb-3 text-blue-400" />
+
                     <span className="text-sm font-semibold text-slate-200">
                       {tr("Choose screenshots", "اختر صور المعرض")}
                     </span>
+
                     <span className="mt-1 text-xs text-slate-500">
-                      {tr("Select multiple image files", "يمكنك اختيار أكثر من صورة")}
+                      {tr(
+                        "Select multiple image files",
+                        "يمكنك اختيار أكثر من صورة"
+                      )}
                     </span>
+
                     <input
                       type="file"
                       accept="image/*"
                       multiple
                       className="hidden"
-                      disabled={currentScreenshots.length + screenshotFiles.length >= MAX_SCREENSHOTS}
+                      disabled={
+                        currentScreenshots.length + screenshotFiles.length >=
+                        MAX_SCREENSHOTS
+                      }
                       onChange={(e) => {
                         void handleScreenshotFiles(e.target.files);
                         e.target.value = "";
@@ -1110,7 +1689,8 @@ export default function AdminPanel() {
                     />
                   </label>
 
-                  {(currentScreenshots.length > 0 || screenshotFiles.length > 0) && (
+                  {(currentScreenshots.length > 0 ||
+                    screenshotFiles.length > 0) && (
                     <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
                       {currentScreenshots.map((src, index) => (
                         <div
@@ -1122,6 +1702,7 @@ export default function AdminPanel() {
                             alt={`${tr("Saved screenshot", "صورة محفوظة")} ${index + 1}`}
                             className="aspect-[9/16] w-full object-cover"
                           />
+
                           <button
                             type="button"
                             onClick={() => removeScreenshot(index)}
@@ -1130,6 +1711,7 @@ export default function AdminPanel() {
                           >
                             <X size={15} />
                           </button>
+
                           <span className="absolute bottom-2 left-2 rounded-md bg-black/75 px-2 py-1 text-[10px] text-white">
                             {tr("Saved", "محفوظة")}
                           </span>
@@ -1146,6 +1728,7 @@ export default function AdminPanel() {
                             alt={`${tr("New screenshot", "صورة جديدة")} ${index + 1}`}
                             className="aspect-[9/16] w-full object-cover"
                           />
+
                           <button
                             type="button"
                             onClick={() => removeNewScreenshot(index)}
@@ -1154,6 +1737,7 @@ export default function AdminPanel() {
                           >
                             <X size={15} />
                           </button>
+
                           <span className="absolute bottom-2 left-2 rounded-md bg-blue-600 px-2 py-1 text-[10px] text-white">
                             {tr("New", "جديدة")}
                           </span>
@@ -1181,8 +1765,12 @@ export default function AdminPanel() {
                     {tr("Preview page", "معاينة الصفحة")}
                   </button>
 
-                  <button disabled={busy} className="primary-btn disabled:opacity-50">
+                  <button
+                    disabled={busy}
+                    className="primary-btn disabled:opacity-50"
+                  >
                     <UploadCloud size={17} />
+
                     {busy
                       ? tr("Saving...", "جاري الحفظ...")
                       : editing
@@ -1221,10 +1809,12 @@ export default function AdminPanel() {
                   <p className="text-xs font-semibold uppercase tracking-widest text-blue-400">
                     KHABAR STORE
                   </p>
+
                   <h2 className="mt-1 text-lg font-bold">
                     {tr("Page Preview", "معاينة الصفحة")}
                   </h2>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => setShowPreview(false)}
@@ -1255,11 +1845,15 @@ export default function AdminPanel() {
                     <div className="min-w-0 flex-1">
                       <div className="mb-3 flex flex-wrap gap-2">
                         <span className="rounded-full bg-blue-500/20 px-3 py-1 text-xs text-blue-300">
-                          {form.kind === "game" ? tr("GAME", "لعبة") : tr("APPLICATION", "تطبيق")}
+                          {form.kind === "game"
+                            ? tr("GAME", "لعبة")
+                            : tr("APPLICATION", "تطبيق")}
                         </span>
+
                         <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-slate-300">
                           {form.category || tr("Category", "التصنيف")}
                         </span>
+
                         <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs text-amber-300">
                           {tr("PREVIEW", "معاينة")}
                         </span>
@@ -1268,11 +1862,15 @@ export default function AdminPanel() {
                       <h1 className="break-words text-2xl font-extrabold text-white sm:text-3xl">
                         {form.name || tr("Your application name", "اسم التطبيق")}
                       </h1>
+
                       <p className="mt-2 text-sm text-slate-400">
-                        {tr("Developed by", "تطوير")} {form.developer || "Khabar Studio"}
+                        {tr("Developed by", "تطوير")}{" "}
+                        {form.developer || "Khabar Studio"}
                       </p>
+
                       <p className="mt-1 text-xs text-slate-500">
-                        {tr("Version", "الإصدار")} {form.version || "1.0.0"}
+                        {tr("Version", "الإصدار")}{" "}
+                        {form.version || "1.0.0"}
                       </p>
                     </div>
                   </div>
@@ -1280,16 +1878,31 @@ export default function AdminPanel() {
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {[
-                    { label: tr("Version", "الإصدار"), value: form.version || "—" },
-                    { label: tr("Size", "الحجم"), value: previewSize },
-                    { label: tr("Android", "أندرويد"), value: form.min_android || "—" },
-                    { label: tr("Category", "التصنيف"), value: form.category || "—" },
+                    {
+                      label: tr("Version", "الإصدار"),
+                      value: form.version || "—",
+                    },
+                    {
+                      label: tr("Size", "الحجم"),
+                      value: previewSize,
+                    },
+                    {
+                      label: tr("Android", "أندرويد"),
+                      value: form.min_android || "—",
+                    },
+                    {
+                      label: tr("Category", "التصنيف"),
+                      value: form.category || "—",
+                    },
                   ].map((item) => (
                     <div
                       key={item.label}
                       className="rounded-xl border border-white/10 bg-white/[0.03] p-3"
                     >
-                      <p className="text-[11px] text-slate-500">{item.label}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.label}
+                      </p>
+
                       <p className="mt-2 break-words text-sm font-semibold text-white">
                         {item.value}
                       </p>
@@ -1299,10 +1912,18 @@ export default function AdminPanel() {
 
                 <section>
                   <h3 className="mb-3 text-lg font-bold text-white">
-                    {tr("About this", "حول هذا")} {form.kind === "game" ? tr("game", "اللعبة") : tr("application", "التطبيق")}
+                    {tr("About this", "حول هذا")}{" "}
+                    {form.kind === "game"
+                      ? tr("game", "اللعبة")
+                      : tr("application", "التطبيق")}
                   </h3>
+
                   <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-300">
-                    {form.description || tr("Your application description will appear here.", "سيظهر وصف التطبيق هنا.")}
+                    {form.description ||
+                      tr(
+                        "Your application description will appear here.",
+                        "سيظهر وصف التطبيق هنا."
+                      )}
                   </p>
                 </section>
 
@@ -1311,8 +1932,10 @@ export default function AdminPanel() {
                     <h3 className="text-lg font-bold text-white">
                       {tr("Screenshots", "صور التطبيق")}
                     </h3>
+
                     <span className="text-xs text-slate-500">
-                      {previewScreenshots.length} {tr("images", "صور")}
+                      {previewScreenshots.length}{" "}
+                      {tr("images", "صور")}
                     </span>
                   </div>
 
@@ -1333,7 +1956,10 @@ export default function AdminPanel() {
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-white/10 p-8 text-center text-sm text-slate-500">
-                      {tr("No screenshots added yet.", "لم تتم إضافة صور حتى الآن.")}
+                      {tr(
+                        "No screenshots added yet.",
+                        "لم تتم إضافة صور حتى الآن."
+                      )}
                     </div>
                   )}
                 </section>
@@ -1349,13 +1975,19 @@ export default function AdminPanel() {
                       {tr("Download APK", "تنزيل APK")}
                     </span>
                   </button>
+
                   <p className="mt-3 text-center text-xs text-slate-500">
-                    {tr("This is a preview. The download button is not active here.", "هذه معاينة فقط. زر التنزيل غير مفعل هنا.")}
+                    {tr(
+                      "This is a preview. The download button is not active here.",
+                      "هذه معاينة فقط. زر التنزيل غير مفعل هنا."
+                    )}
                   </p>
                 </div>
 
                 <div className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-4 text-xs leading-6 text-amber-200">
-                  <strong>{tr("Preview mode:", "وضع المعاينة:")}</strong>{" "}
+                  <strong>
+                    {tr("Preview mode:", "وضع المعاينة:")}
+                  </strong>{" "}
                   {tr(
                     "This shows your current unsaved information. Close this window to continue editing.",
                     "تعرض هذه المعاينة البيانات الحالية قبل الحفظ. أغلق النافذة للعودة إلى التعديل."
@@ -1393,6 +2025,7 @@ export default function AdminPanel() {
           ) : (
             <CheckCircle2 size={18} className="shrink-0" />
           )}
+
           <span>{message}</span>
         </div>
       )}
