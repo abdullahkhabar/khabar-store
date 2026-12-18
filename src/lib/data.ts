@@ -1,8 +1,11 @@
 
+import { unstable_noStore as noStore } from "next/cache";
 import { getSupabase, supabaseConfigured } from "./supabase";
 import type { StoreApp } from "./types";
 
 export async function getApps(): Promise<StoreApp[]> {
+  noStore();
+
   if (!supabaseConfigured()) {
     console.error("Supabase environment variables are missing.");
     return [];
