@@ -2,6 +2,8 @@
 import { getApps } from "@/lib/data";
 import AppsContent from "@/components/AppsContent";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Android Apps",
   description: "Discover useful Android applications on Khabar Store.",

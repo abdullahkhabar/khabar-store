@@ -2,6 +2,8 @@
 import { getApps } from "@/lib/data";
 import CategoriesContent from "@/components/CategoriesContent";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Categories",
   description:

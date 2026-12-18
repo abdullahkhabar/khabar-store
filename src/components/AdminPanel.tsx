@@ -453,8 +453,19 @@ export default function AdminPanel() {
       };
 
       if (editing) {
-        const { error } = await sb.from("apps").update(row).eq("id", editing);
+        const { data: updatedRows, error } = await sb
+          .from("apps")
+          .update(row)
+          .eq("id", editing)
+          .select("id");
+
         if (error) throw error;
+
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(
+            "No application was updated. Check Supabase permissions."
+          );
+        }
 
         const removedScreenshotPaths = (oldApp?.screenshots || [])
           .filter((url) => !currentScreenshots.includes(url))
@@ -511,8 +522,7 @@ export default function AdminPanel() {
       setBusy(false);
     }
   }
-
-  async function togglePublished(app: StoreApp) {
+    async function togglePublished(app: StoreApp) {
     if (busy) return;
     const sb = getSupabase();
     setBusy(true);
@@ -548,8 +558,21 @@ export default function AdminPanel() {
     setBusy(true);
     try {
       const sb = getSupabase();
-      const { error } = await sb.from("apps").delete().eq("id", app.id);
+
+      const { data: deletedRows, error } = await sb
+        .from("apps")
+        .delete()
+        .eq("id", app.id)
+        .select("id");
+
       if (error) throw error;
+
+      if (!deletedRows || deletedRows.length === 0) {
+        throw new Error(
+          "No application was deleted. Check Supabase permissions."
+        );
+      }
+
       setApps((old) => old.filter((item) => item.id !== app.id));
 
       const apkPaths = app.apk_path ? [app.apk_path] : [];
@@ -606,7 +629,8 @@ export default function AdminPanel() {
   const gamesCount = apps.filter((app) => app.kind === "game").length;
   const appsCount = apps.filter((app) => app.kind === "app").length;
   const publishedCount = apps.filter((app) => app.published).length;
-    return (
+
+  return (
     <div dir={ar ? "rtl" : "ltr"} className="space-y-6">
       {!logged ? (
         <section className="mx-auto max-w-lg rounded-2xl border border-white/10 bg-panel p-6">
