@@ -5,6 +5,8 @@ import "./globals.css";
 import StoreHeader from "@/components/StoreHeader";
 import Footer from "@/components/Footer";
 import { LanguageProvider } from "@/components/LanguageProvider";
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 
 const siteUrl =
   process.env.NEXT_PUBLIC_SITE_URL || "https://khabar-store.vercel.app";
@@ -21,6 +23,13 @@ export const metadata: Metadata = {
     "Khabar Store is your destination to discover and download Android games and applications.",
 
   applicationName: "Khabar Store",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "Khabar Store",
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: { telephone: false },
 
   keywords: [
     "Khabar Store",
@@ -42,9 +51,12 @@ export const metadata: Metadata = {
   },
 
   icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
-    apple: "/favicon.svg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    shortcut: "/icon-192.png",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 
   openGraph: {
@@ -86,9 +98,11 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body>
         <LanguageProvider>
+          <ServiceWorkerRegister />
           <StoreHeader />
           <main>{children}</main>
           <Footer />
+          <PWAInstallPrompt />
         </LanguageProvider>
       </body>
     </html>
